@@ -51,8 +51,12 @@ export interface CounterState {
   total: number
   /** Last 24 hourly buckets, oldest first. */
   hours: HourBucket[]
-  /** Newest first, capped, last hour only. */
+  /** Newest first, capped, last 7 days only. */
   recent: RecentEvent[]
+  /** All-time method counts (added later, so older stored states lack it). */
+  methods?: Partial<Record<MethodId, number>>
+  /** All-time language counts (same). */
+  languages?: Partial<Record<LanguageCode, number>>
 }
 
 export interface CounterSnapshot extends Omit<CounterState, 'v'> {
@@ -63,8 +67,8 @@ export interface CounterSnapshot extends Omit<CounterState, 'v'> {
 const HOUR_MS = 3_600_000
 const MINUTE_MS = 60_000
 const KEEP_HOURS = 24
-const KEEP_RECENT = 10
-const RECENT_WINDOW_MIN = 60
+const KEEP_RECENT = 12
+const RECENT_WINDOW_MIN = 7 * 24 * 60
 
 const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -81,7 +85,7 @@ export function parseCounterEvent(x: unknown): CounterEvent | null {
   return { method: x.method, language: x.language }
 }
 
-export const emptyState = (): CounterState => ({ v: 1, total: 0, hours: [], recent: [] })
+export const emptyState = (): CounterState => ({ v: 1, total: 0, hours: [], recent: [], methods: {}, languages: {} })
 
 export function isCounterState(x: unknown): x is CounterState {
   return (
@@ -107,6 +111,8 @@ function prune(state: CounterState, now: number): CounterState {
     recent: state.recent
       .filter((e) => e.minute > minute - RECENT_WINDOW_MIN)
       .slice(0, KEEP_RECENT),
+    methods: { ...state.methods },
+    languages: { ...state.languages },
   }
 }
 
@@ -131,6 +137,8 @@ export function applyEvents(state: CounterState, events: CounterEvent[], now: nu
     bucket.methods[method] = (bucket.methods[method] ?? 0) + 1
     bucket.languages[language] = (bucket.languages[language] ?? 0) + 1
     next.recent.unshift({ method, language, minute })
+    next.methods![method] = (next.methods![method] ?? 0) + 1
+    next.languages![language] = (next.languages![language] ?? 0) + 1
   }
   next.total += events.length
   next.recent = next.recent.slice(0, KEEP_RECENT)
@@ -138,6 +146,6 @@ export function applyEvents(state: CounterState, events: CounterEvent[], now: nu
 }
 
 export function toSnapshot(state: CounterState, now: number): CounterSnapshot {
-  const { total, hours, recent } = prune(state, now)
-  return { total, hours, recent, now }
+  const { total, hours, recent, methods, languages } = prune(state, now)
+  return { total, hours, recent, methods, languages, now }
 }

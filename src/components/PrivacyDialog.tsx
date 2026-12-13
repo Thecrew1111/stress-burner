@@ -113,8 +113,9 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
             </pre>
             <p>Never the text. No account, no name, no cookie, no ID from us.</p>
             <p>
-              The counter keeps a running total, hourly counts for the last 24 hours, and the last few events
-              (method and language, rounded to the minute) from the past hour. Older detail is dropped.
+              The counter keeps a running total, all-time counts per method and language, hourly counts for the
+              last 24 hours, and the last few events (method and language, rounded to the minute) from the past
+              week. Older detail is dropped.
             </p>
           </Section>
 

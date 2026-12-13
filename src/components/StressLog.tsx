@@ -171,7 +171,7 @@ export function StressLogPanel({ items, status, total, warmingUp, ...countMe }: 
       </div>
 
       <ul aria-label="Log lines" className="mt-4 space-y-3">
-        {items.slice(0, 3).map((item) => (
+        {items.slice(0, 4).map((item) => (
           <LogCard key={item.id} item={item} />
         ))}
       </ul>

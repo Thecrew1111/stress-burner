@@ -77,39 +77,76 @@ function sumBuckets<K extends string>(
   return out
 }
 
-function latestLine(snap: CounterSnapshot): LogItem | null {
-  const latest = snap.recent[0]
-  if (!latest) return null
-  const ago = Math.max(0, Math.floor(snap.now / 60_000) - latest.minute)
-  const lang = LANGUAGE_NAMES[latest.language]
+/** Honest, coarse age of a real event. */
+function age(mins: number): string {
+  if (mins < 2) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const h = Math.floor(mins / 60)
+  if (h < 24) return `${h} h ago`
+  const d = Math.floor(h / 24)
+  return d === 1 ? 'yesterday' : `${d} days ago`
+}
+
+/** The newest real events (last 7 days), one line each. */
+function recentLines(snap: CounterSnapshot, max: number): LogItem[] {
+  const nowMin = Math.floor(snap.now / 60_000)
+  return snap.recent.slice(0, max).map((e, i) => {
+    const mins = Math.max(0, nowMin - e.minute)
+    const lang = LANGUAGE_NAMES[e.language]
+    return {
+      id: `recent-${e.minute}-${e.method}-${e.language}-${i}`,
+      kind: 'event' as const,
+      icon: 'person' as const,
+      message: `Someone ${mins < 2 ? 'just ' : ''}${PAST[e.method]} something${lang ? ` in ${lang}` : ''}`,
+      meta: age(mins),
+    }
+  })
+}
+
+/** The all-time total, as a plain reading of the counter. */
+function totalLine(snap: CounterSnapshot): LogItem | null {
+  if (snap.total < 1) return null
+  const n = snap.total
   return {
-    id: `recent-${latest.minute}-${latest.method}-${latest.language}`,
+    id: `total-${n}`,
     kind: 'event',
-    icon: 'person',
-    message: `Someone ${ago < 2 ? 'just ' : ''}${PAST[latest.method]} something${lang ? ` in ${lang}` : ''}`,
-    meta: ago < 2 ? 'just now' : `${ago} min ago`,
+    icon: 'flame',
+    message: n === 1 ? 'One thing has gone through the machine so far' : `${n.toLocaleString()} things have gone through the machine so far`,
+    meta: 'all time',
+  }
+}
+
+/** All-time favourite method, once there's enough to call it. */
+function favouriteLine(snap: CounterSnapshot): LogItem | null {
+  const method = leader(snap.methods ?? {})
+  if (!method) return null
+  return {
+    id: `fav-${method}`,
+    kind: 'event',
+    icon: 'trend',
+    message: `${NAME[method]} is the favourite way to let go`,
+    meta: 'all time',
   }
 }
 
 export const eventsLast24h = (snap: CounterSnapshot) => snap.hours.reduce((n, b) => n + b.count, 0)
 export const isWarmingUp = (snap: CounterSnapshot) => eventsLast24h(snap) < WARM_THRESHOLD
 
-/** Cold start: real lines if any, then calm statements about the machine. */
+/** Cold start: every real line there is first, then at most one calm status line. */
 function warmingUpLog(snap: CounterSnapshot): LogItem[] {
-  const n = eventsLast24h(snap)
-  const latest = latestLine(snap)
-  const lines =
-    n === 0
-      ? [
-          status('standby', 'Stress Log is standing by'),
-          status('first-burns', 'Waiting for the first burns of the day', 'status · last 24 hours'),
-          status('warming', 'The machine is warming up…'),
-        ]
-      : [
-          status('signals', 'First signals are coming through…', 'status · last 24 hours'),
-          status('warming', 'The machine is warming up…'),
-        ]
-  return latest ? [latest, ...lines] : lines
+  const items = [...recentLines(snap, 3)]
+  const total = totalLine(snap)
+  if (total && items.length < 3) items.push(total) // the big number below says it too; only fill a thin log
+  const fav = favouriteLine(snap)
+  if (fav && items.length < 4) items.push(fav)
+  if (items.length < 2) {
+    items.push(
+      eventsLast24h(snap) === 0
+        ? status('standby', 'Stress Log is standing by')
+        : status('warming', 'The machine is warming up…'),
+    )
+  }
+  return items.slice(0, 4)
 }
 
 /**
@@ -123,8 +160,7 @@ export function buildStressLog(snap: CounterSnapshot): LogItem[] {
   const items: LogItem[] = []
   const nowHour = Math.floor(snap.now / 3_600_000)
 
-  const latest = latestLine(snap)
-  if (latest) items.push(latest)
+  items.push(...recentLines(snap, 2))
 
   const thisHour = snap.hours.find((b) => b.hour === nowHour)?.count ?? 0
   if (thisHour >= 2) {
@@ -160,6 +196,8 @@ export function buildStressLog(snap: CounterSnapshot): LogItem[] {
     })
   }
 
+  const total = totalLine(snap)
+  if (total) items.push(total)
   if (items.length === 0) items.push(status('quiet', 'The machine is quiet right now', 'status · last hour'))
-  return items
+  return items.slice(0, 4)
 }
